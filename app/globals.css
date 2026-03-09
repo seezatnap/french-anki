@@ -55,8 +55,8 @@ img {
 .shell {
   position: relative;
   min-height: 100vh;
-  overflow: hidden;
-  padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom));
+  overflow-x: clip;
+  padding: 0 1rem max(1rem, env(safe-area-inset-bottom));
 }
 
 .glow {
@@ -87,9 +87,9 @@ img {
   margin: 0 auto;
   display: grid;
   gap: 1rem;
+  padding-top: 0.9rem;
 }
 
-.hero,
 .stats-grid,
 .control-strip,
 .progress-panel,
@@ -103,7 +103,6 @@ img {
   box-shadow: var(--shadow);
 }
 
-.hero,
 .progress-panel,
 .empty-state,
 .setup-panel {
@@ -111,14 +110,31 @@ img {
   padding: 1.2rem;
 }
 
-.hero {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  align-items: flex-start;
+.top-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  margin-inline: calc(50% - 50vw);
+  padding:
+    calc(env(safe-area-inset-top) + 0.7rem)
+    max(1rem, env(safe-area-inset-right))
+    0.7rem
+    max(1rem, env(safe-area-inset-left));
+  border-bottom: 1px solid var(--line-strong);
+  border-bottom: 1px solid var(--line-strong);
+  background:
+    linear-gradient(180deg, rgba(8, 1, 20, 0.96), rgba(8, 1, 20, 0.88)),
+    rgba(14, 10, 31, 0.9);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
 }
 
-.hero h1,
+.top-bar-inner {
+  width: min(100%, 62rem);
+  margin: 0 auto;
+}
+
+.top-bar h1,
 .empty-state h2,
 .setup-panel h1,
 .back-copy h2 {
@@ -127,8 +143,10 @@ img {
   letter-spacing: 0.04em;
 }
 
-.hero h1 {
-  font-size: clamp(2rem, 8vw, 3.4rem);
+.top-bar h1 {
+  font-size: clamp(1.15rem, 4vw, 1.6rem);
+  line-height: 1;
+  text-transform: uppercase;
 }
 
 .hero-copy,
@@ -808,11 +826,12 @@ img {
 
 @media (min-width: 840px) {
   .shell {
-    padding: 2rem;
+    padding: 0 2rem 2rem;
   }
 
   .app-frame {
     gap: 1.2rem;
+    padding-top: 1rem;
   }
 
   .stats-grid {

@@ -429,11 +429,12 @@ export function StudyExperience({
     <main className="shell">
       <div className="glow glow-a" />
       <div className="glow glow-b" />
-      <section className="app-frame">
-        <header className="hero">
+      <header className="top-bar">
+        <div className="top-bar-inner">
           <h1>Neon French Anki</h1>
-        </header>
-
+        </div>
+      </header>
+      <section className="app-frame">
         <section className="stats-grid">
           <article className="stat-card">
             <span className="stat-label">Due now</span>
