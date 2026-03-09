@@ -1,0 +1,13 @@
+.next
+node_modules
+.DS_Store
+.playwright-cli
+output/playwright
+public/media/tts/words/*
+public/media/tts/sentences/*
+public/media/illustrations/*
+!public/media/tts/words/.gitkeep
+!public/media/tts/sentences/.gitkeep
+!public/media/illustrations/.gitkeep
+
+.env.local

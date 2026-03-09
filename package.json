@@ -1,0 +1,36 @@
+{
+  "name": "french-anki",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "db:init": "node --env-file=.env.local --import tsx scripts/init-db.ts",
+    "deck:import": "node --env-file=.env.local --import tsx scripts/import-frequency-deck.ts",
+    "assets:generate": "node --env-file=.env.local --import tsx scripts/generate-assets.ts"
+  },
+  "dependencies": {
+    "@elevenlabs/elevenlabs-js": "^2.38.1",
+    "@fontsource/orbitron": "^5.1.1",
+    "@fontsource/space-grotesk": "^5.1.0",
+    "@google/genai": "^1.13.0",
+    "@libsql/client": "^0.15.15",
+    "next": "^15.3.0",
+    "openai": "^6.5.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "server-only": "^0.0.1",
+    "zod": "^4.1.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.1",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "eslint": "^9.24.0",
+    "eslint-config-next": "^15.3.0",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3"
+  }
+}
