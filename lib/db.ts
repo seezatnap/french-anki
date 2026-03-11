@@ -81,6 +81,7 @@ async function ensureDatabaseInternal(): Promise<void> {
       content_status TEXT NOT NULL DEFAULT 'ready',
       content_error TEXT,
       content_updated_at TEXT,
+      is_favorite INTEGER NOT NULL DEFAULT 0,
       is_active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
@@ -140,6 +141,7 @@ async function ensureDatabaseInternal(): Promise<void> {
   await ensureColumn(`ALTER TABLE cards ADD COLUMN content_status TEXT NOT NULL DEFAULT 'ready'`);
   await ensureColumn(`ALTER TABLE cards ADD COLUMN content_error TEXT`);
   await ensureColumn(`ALTER TABLE cards ADD COLUMN content_updated_at TEXT`);
+  await ensureColumn(`ALTER TABLE cards ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0`);
   await ensureColumn(`ALTER TABLE cards ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1`);
   await ensureColumn(`ALTER TABLE cards ADD COLUMN word_audio_text TEXT NOT NULL DEFAULT ''`);
   await ensureColumn(`ALTER TABLE cards ADD COLUMN phonetic_spelling TEXT NOT NULL DEFAULT ''`);

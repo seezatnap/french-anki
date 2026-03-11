@@ -69,6 +69,7 @@ function mapCard(row: CardRowLike): CardRecord {
         : "ready",
     contentError: row.content_error ?? null,
     contentUpdatedAt: row.content_updated_at ?? null,
+    isFavorite: Boolean(row.is_favorite),
     isActive: Boolean(row.is_active),
   };
 }
@@ -93,6 +94,7 @@ async function getCardRow(cardId: string): Promise<CardRecord | null> {
         content_status,
         content_error,
         content_updated_at,
+        is_favorite,
         is_active
       FROM cards
       WHERE id = ?

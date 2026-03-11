@@ -23,6 +23,7 @@ const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 type RefreshableSection = "audio" | "image" | "analysis";
+type AppTab = "study" | "favorites";
 
 async function playAudioAsset(
   url: string | null | undefined,
@@ -141,8 +142,12 @@ export function StudyExperience({
   initialSnapshot: StudySnapshot;
 }) {
   const [snapshot, setSnapshot] = useState(initialSnapshot);
+  const [activeTab, setActiveTab] = useState<AppTab>("study");
+  const [selectedFavoriteId, setSelectedFavoriteId] = useState<string | null>(
+    initialSnapshot.favorites[0]?.id ?? null,
+  );
   const [flipped, setFlipped] = useState(false);
-  const [busy, setBusy] = useState<"review" | "prefs" | null>(null);
+  const [busy, setBusy] = useState<"favorite" | "review" | "prefs" | null>(null);
   const [regeneratingSections, setRegeneratingSections] = useState<
     Record<RefreshableSection, boolean>
   >({
@@ -152,9 +157,19 @@ export function StudyExperience({
   });
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const activeAudio = useRef<HTMLAudioElement | null>(null);
+  const lastAutoPlayKey = useRef<string | null>(null);
 
-  const currentCard = snapshot.currentCard;
-  const ratingOptions = currentCard
+  const studyCard = snapshot.currentCard;
+  const favoriteCards = snapshot.favorites;
+  const selectedFavoriteCard =
+    favoriteCards.find((card) => card.id === selectedFavoriteId) ?? favoriteCards[0] ?? null;
+  const activeCard = activeTab === "favorites" ? selectedFavoriteCard : studyCard;
+  const activeCardId = activeCard?.id ?? null;
+  const activeSentenceAudioUrl = activeCard?.sentenceAudioUrl ?? null;
+  const activeIllustrationUrl = activeCard?.illustrationUrl ?? null;
+  const activeHasAllAssets = activeCard?.hasAllAssets ?? false;
+  const favoriteCount = favoriteCards.length;
+  const ratingOptions = studyCard
     ? ([
         { rating: 0 as const, label: "Again", className: "is-again" },
         { rating: 1 as const, label: "Hard", className: "is-hard" },
@@ -162,13 +177,27 @@ export function StudyExperience({
         { rating: 3 as const, label: "Easy", className: "is-easy" },
       ] as const).map((option) => ({
         ...option,
-        delay: getRatingDelayLabel(currentCard.reviewState, option.rating),
+        delay: getRatingDelayLabel(studyCard.reviewState, option.rating),
       }))
     : [];
   const progressPercent =
     snapshot.stats.totalCards > 0
       ? Math.round((snapshot.stats.learned / snapshot.stats.totalCards) * 100)
       : 0;
+  const studyQueueCount = snapshot.stats.dueNow + snapshot.stats.newAvailable;
+
+  useEffect(() => {
+    if (favoriteCards.length === 0) {
+      setSelectedFavoriteId(null);
+      return;
+    }
+
+    setSelectedFavoriteId((current) =>
+      current && favoriteCards.some((card) => card.id === current)
+        ? current
+        : favoriteCards[0]!.id,
+    );
+  }, [favoriteCards]);
 
   useEffect(() => {
     if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
@@ -182,7 +211,8 @@ export function StudyExperience({
       image: false,
       analysis: false,
     });
-  }, [currentCard?.id]);
+    setFlipped(false);
+  }, [activeCardId, activeTab]);
 
   function setSectionRefreshing(section: RefreshableSection, active: boolean) {
     setRegeneratingSections((current) => ({
@@ -207,41 +237,55 @@ export function StudyExperience({
   }
 
   useEffect(() => {
-    if (!currentCard || !snapshot.preferences.autoPlayAudio) {
+    if (!activeCardId || !activeSentenceAudioUrl || !snapshot.preferences.autoPlayAudio) {
+      lastAutoPlayKey.current = null;
       return;
     }
 
+    const autoPlayKey = [
+      activeTab,
+      activeCardId,
+      activeSentenceAudioUrl,
+      snapshot.preferences.soundEnabled ? "sound-on" : "sound-off",
+    ].join(":");
+
+    if (lastAutoPlayKey.current === autoPlayKey) {
+      return;
+    }
+
+    lastAutoPlayKey.current = autoPlayKey;
     void playAudioAsset(
-      currentCard.sentenceAudioUrl,
+      activeSentenceAudioUrl,
       snapshot.preferences.soundEnabled,
       activeAudio,
     );
   }, [
-    currentCard,
-    currentCard?.sentenceAudioUrl,
+    activeTab,
+    activeCardId,
+    activeSentenceAudioUrl,
     snapshot.preferences.autoPlayAudio,
     snapshot.preferences.soundEnabled,
   ]);
 
   useEffect(() => {
-    if (!currentCard || currentCard.hasAllAssets) {
+    if (!activeCardId || activeHasAllAssets) {
       return;
     }
 
     let cancelled = false;
     const pendingSections: RefreshableSection[] = [];
 
-    if (!currentCard.sentenceAudioUrl) {
+    if (!activeSentenceAudioUrl) {
       pendingSections.push("audio");
     }
 
-    if (!currentCard.illustrationUrl) {
+    if (!activeIllustrationUrl) {
       pendingSections.push("image");
     }
 
     setMultipleSectionsRefreshing(pendingSections, true);
 
-    void postJson("/api/generate-assets", { cardId: currentCard.id })
+    void postJson("/api/generate-assets", { cardId: activeCardId })
       .catch((error) => {
         if (!cancelled) {
           setErrorMessage(
@@ -258,10 +302,15 @@ export function StudyExperience({
     return () => {
       cancelled = true;
     };
-  }, [currentCard, currentCard?.hasAllAssets, currentCard?.id]);
+  }, [
+    activeCardId,
+    activeHasAllAssets,
+    activeIllustrationUrl,
+    activeSentenceAudioUrl,
+  ]);
 
   useEffect(() => {
-    if (!currentCard) {
+    if (!studyCard || activeTab !== "study") {
       return;
     }
 
@@ -272,10 +321,10 @@ export function StudyExperience({
       },
       body: JSON.stringify({
         aheadCount: snapshot.prefetchAhead,
-        excludeCardId: currentCard.id,
+        excludeCardId: studyCard.id,
       }),
     }).catch(() => undefined);
-  }, [currentCard, currentCard?.id, snapshot.prefetchAhead]);
+  }, [activeTab, studyCard, studyCard?.id, snapshot.prefetchAhead]);
 
   async function postJson(
     url: string,
@@ -301,11 +350,11 @@ export function StudyExperience({
   }
 
   async function handleAudioRequest() {
-    if (!currentCard) {
+    if (!activeCard) {
       return;
     }
 
-    const currentUrl = currentCard.sentenceAudioUrl;
+    const currentUrl = activeCard.sentenceAudioUrl;
 
     if (currentUrl) {
       await playAudioAsset(
@@ -324,14 +373,16 @@ export function StudyExperience({
 
     try {
       const nextSnapshot = await postJson("/api/generate-assets", {
-        cardId: currentCard.id,
+        cardId: activeCard.id,
         force: true,
         section: "audio",
       });
       const refreshedCard =
-        nextSnapshot.currentCard?.id === currentCard.id
-          ? nextSnapshot.currentCard
-          : null;
+        activeTab === "favorites"
+          ? nextSnapshot.favorites.find((card) => card.id === activeCard.id) ?? null
+          : nextSnapshot.currentCard?.id === activeCard.id
+            ? nextSnapshot.currentCard
+            : null;
       const refreshedUrl = refreshedCard?.sentenceAudioUrl;
 
       await playAudioAsset(
@@ -364,13 +415,13 @@ export function StudyExperience({
   }
 
   function handleReview(rating: ReviewRating) {
-    if (!currentCard) {
+    if (!studyCard || activeTab !== "study") {
       return;
     }
 
     setBusy("review");
     startTransition(() => {
-      void postJson("/api/review", { cardId: currentCard.id, rating })
+      void postJson("/api/review", { cardId: studyCard.id, rating })
         .then(() => {
           setFlipped(false);
           playUiTone(rating === 0 ? "again" : rating === 3 ? "easy" : "good");
@@ -386,14 +437,14 @@ export function StudyExperience({
   }
 
   function handleRegenerateSection(section: RefreshableSection) {
-    if (!currentCard) {
+    if (!activeCard) {
       return;
     }
 
     setSectionRefreshing(section, true);
     startTransition(() => {
       void postJson("/api/generate-assets", {
-        cardId: currentCard.id,
+        cardId: activeCard.id,
         force: true,
         section,
       })
@@ -404,6 +455,33 @@ export function StudyExperience({
         })
         .finally(() => {
           setSectionRefreshing(section, false);
+        });
+    });
+  }
+
+  function handleFavoriteToggle() {
+    if (!activeCard) {
+      return;
+    }
+
+    setBusy("favorite");
+    startTransition(() => {
+      void postJson("/api/favorites", { cardId: activeCard.id })
+        .then((nextSnapshot) => {
+          if (
+            activeTab === "favorites" &&
+            !nextSnapshot.favorites.some((card) => card.id === activeCard.id)
+          ) {
+            setSelectedFavoriteId(nextSnapshot.favorites[0]?.id ?? null);
+          }
+        })
+        .catch((error) => {
+          setErrorMessage(
+            error instanceof Error ? error.message : "Favorite update failed.",
+          );
+        })
+        .finally(() => {
+          setBusy(null);
         });
     });
   }
@@ -431,7 +509,27 @@ export function StudyExperience({
       <div className="glow glow-b" />
       <header className="top-bar">
         <div className="top-bar-inner">
-          <h1>Neon French Anki</h1>
+          <div className="top-bar-row">
+            <h1>Neon French Anki</h1>
+            <nav className="top-nav" aria-label="Primary views">
+              <button
+                type="button"
+                className={activeTab === "study" ? "top-tab is-active" : "top-tab"}
+                onClick={() => setActiveTab("study")}
+              >
+                <span>Study</span>
+                <span className="top-tab-count">{formatInteger(studyQueueCount)}</span>
+              </button>
+              <button
+                type="button"
+                className={activeTab === "favorites" ? "top-tab is-active" : "top-tab"}
+                onClick={() => setActiveTab("favorites")}
+              >
+                <span>Favorites</span>
+                <span className="top-tab-count">{formatInteger(favoriteCount)}</span>
+              </button>
+            </nav>
+          </div>
         </div>
       </header>
       <section className="app-frame">
@@ -456,7 +554,7 @@ export function StudyExperience({
 
         {errorMessage ? <p className="error-banner">{errorMessage}</p> : null}
 
-        {currentCard ? (
+        {activeTab === "study" && studyCard ? (
           <>
             <section className="study-board">
               <section className="card-stack">
@@ -465,37 +563,37 @@ export function StudyExperience({
                     className="flashcard-face flashcard-front"
                     role="button"
                     tabIndex={0}
-                    aria-label={`Reveal meaning for ${currentCard.french}`}
+                    aria-label={`Reveal meaning for ${studyCard.french}`}
                     onClick={handleReveal}
                     onKeyDown={handleRevealKeyDown}
                   >
                     <div className="face-topline">
-                      <span className="badge">{currentCard.stage}</span>
+                      <span className="badge">{studyCard.stage}</span>
                       <span className="badge is-ghost">Top 2,000 foundation</span>
                     </div>
                     <div className="word-block">
                       <button
                         className="text-audio-button word-button"
                         type="button"
-                        aria-label={`Read the phrase ${currentCard.exampleFr} in French`}
+                        aria-label={`Read the phrase ${studyCard.exampleFr} in French`}
                         onClick={(event) => {
                           event.stopPropagation();
                           void handleAudioRequest();
                         }}
                       >
-                        <span className="word">{currentCard.french}</span>
+                        <span className="word">{studyCard.french}</span>
                       </button>
                       <button
                         className="text-audio-button sentence-button front-sentence-button"
                         type="button"
-                        aria-label={`Read the phrase ${currentCard.exampleFr} in French`}
+                        aria-label={`Read the phrase ${studyCard.exampleFr} in French`}
                         onClick={(event) => {
                           event.stopPropagation();
                           void handleAudioRequest();
                         }}
                       >
                         <span className="example-fr front-example-fr">
-                          {currentCard.exampleFr}
+                          {studyCard.exampleFr}
                         </span>
                       </button>
                       <span className="microcopy">
@@ -508,26 +606,45 @@ export function StudyExperience({
                   <div className="flashcard-face flashcard-back">
                     <div className="face-topline">
                       <span className="badge is-ghost">English meaning</span>
-                      <button className="link-button" type="button" onClick={handleReveal}>
-                        Flip back
-                      </button>
+                      <div className="face-actions">
+                        <button
+                          className={
+                            studyCard.isFavorite
+                              ? "link-button emoji-button is-favorite"
+                              : "link-button emoji-button"
+                          }
+                          type="button"
+                          onClick={handleFavoriteToggle}
+                          disabled={busy !== null}
+                          aria-label={
+                            studyCard.isFavorite
+                              ? `Remove ${studyCard.french} from favorites`
+                              : `Add ${studyCard.french} to favorites`
+                          }
+                        >
+                          ⭐
+                        </button>
+                        <button className="link-button" type="button" onClick={handleReveal}>
+                          Flip back
+                        </button>
+                      </div>
                     </div>
                     <div className="back-copy">
-                      <h2>{currentCard.english}</h2>
+                      <h2>{studyCard.english}</h2>
                       <button
                         className="text-audio-button sentence-button"
                         type="button"
-                        aria-label={`Read the sentence ${currentCard.exampleFr} in French`}
+                        aria-label={`Read the sentence ${studyCard.exampleFr} in French`}
                         onClick={() => void handleAudioRequest()}
                       >
-                        <span className="example-fr">{currentCard.exampleFr}</span>
+                        <span className="example-fr">{studyCard.exampleFr}</span>
                       </button>
-                      <p className="example-en">{currentCard.exampleEn}</p>
-                      {currentCard.note ? (
-                        <p className="note-chip">{currentCard.note}</p>
+                      <p className="example-en">{studyCard.exampleEn}</p>
+                      {studyCard.note ? (
+                        <p className="note-chip">{studyCard.note}</p>
                       ) : null}
-                      {currentCard.phoneticSpelling &&
-                      currentCard.wordMeaningsWithNotes.length > 0 ? (
+                      {studyCard.phoneticSpelling &&
+                      studyCard.wordMeaningsWithNotes.length > 0 ? (
                         <section
                           className={
                             regeneratingSections.analysis
@@ -555,15 +672,15 @@ export function StudyExperience({
                           <div className="phrase-analysis-block">
                             <span className="phrase-analysis-label">Phonetic</span>
                             <p className="phonetic-spelling">
-                              {currentCard.phoneticSpelling}
+                              {studyCard.phoneticSpelling}
                             </p>
                           </div>
                           <div className="phrase-analysis-block">
                             <span className="phrase-analysis-label">Word by word</span>
                             <ul className="word-meaning-list">
-                              {currentCard.wordMeaningsWithNotes.map((item, index) => (
+                              {studyCard.wordMeaningsWithNotes.map((item, index) => (
                                 <li
-                                  key={`${currentCard.id}-${item.word}-${index}`}
+                                  key={`${studyCard.id}-${item.word}-${index}`}
                                   className="word-meaning-item"
                                 >
                                   <p className="word-meaning-main">
@@ -608,11 +725,11 @@ export function StudyExperience({
                           </span>
                         </button>
                         <div className="illustration-frame">
-                          {currentCard.illustrationUrl ? (
+                          {studyCard.illustrationUrl ? (
                             <Image
-                              alt={`Illustration for ${currentCard.exampleFr}`}
+                              alt={`Illustration for ${studyCard.exampleFr}`}
                               className="illustration"
-                              src={currentCard.illustrationUrl}
+                              src={studyCard.illustrationUrl}
                               width={1280}
                               height={720}
                               sizes="(min-width: 960px) 22rem, (min-width: 840px) 24rem, 100vw"
@@ -680,6 +797,270 @@ export function StudyExperience({
               </section>
             </section>
           </>
+        ) : activeTab === "favorites" ? (
+          favoriteCards.length > 0 && activeCard ? (
+            <section className="favorites-board">
+              <aside className="favorites-sidebar">
+                <div className="favorites-sidebar-head">
+                  <span className="eyebrow">Saved set</span>
+                  <strong>{formatInteger(favoriteCount)} favorites</strong>
+                </div>
+                <div className="favorites-list" role="list" aria-label="Favorite cards">
+                  {favoriteCards.map((card) => (
+                    <button
+                      key={card.id}
+                      type="button"
+                      className={
+                        card.id === activeCard.id
+                          ? "favorite-list-item is-active"
+                          : "favorite-list-item"
+                      }
+                      onClick={() => setSelectedFavoriteId(card.id)}
+                    >
+                      <span className="favorite-list-topline">
+                        <span className="favorite-list-word">{card.french}</span>
+                        <span className="favorite-list-meaning">{card.english}</span>
+                      </span>
+                      <span className="favorite-list-example">{card.exampleFr}</span>
+                    </button>
+                  ))}
+                </div>
+              </aside>
+
+              <section className="card-stack favorites-card-stack">
+                <div className={flipped ? "flashcard is-flipped" : "flashcard"}>
+                  <div
+                    className="flashcard-face flashcard-front"
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Reveal meaning for ${activeCard.french}`}
+                    onClick={handleReveal}
+                    onKeyDown={handleRevealKeyDown}
+                  >
+                    <div className="face-topline">
+                      <span className="badge">{activeCard.stage}</span>
+                      <span className="badge is-ghost">Favorite card</span>
+                    </div>
+                    <div className="word-block">
+                      <button
+                        className="text-audio-button word-button"
+                        type="button"
+                        aria-label={`Read the phrase ${activeCard.exampleFr} in French`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void handleAudioRequest();
+                        }}
+                      >
+                        <span className="word">{activeCard.french}</span>
+                      </button>
+                      <button
+                        className="text-audio-button sentence-button front-sentence-button"
+                        type="button"
+                        aria-label={`Read the phrase ${activeCard.exampleFr} in French`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void handleAudioRequest();
+                        }}
+                      >
+                        <span className="example-fr front-example-fr">
+                          {activeCard.exampleFr}
+                        </span>
+                      </button>
+                      <span className="microcopy">
+                        Tap the word or phrase to hear the full French sentence. Tap
+                        the card background to reveal the meaning.
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flashcard-face flashcard-back">
+                    <div className="face-topline">
+                      <span className="badge is-ghost">English meaning</span>
+                      <div className="face-actions">
+                        <button
+                          className={
+                            activeCard.isFavorite
+                              ? "link-button emoji-button is-favorite"
+                              : "link-button emoji-button"
+                          }
+                          type="button"
+                          onClick={handleFavoriteToggle}
+                          disabled={busy !== null}
+                          aria-label={
+                            activeCard.isFavorite
+                              ? `Remove ${activeCard.french} from favorites`
+                              : `Add ${activeCard.french} to favorites`
+                          }
+                        >
+                          ⭐
+                        </button>
+                        <button className="link-button" type="button" onClick={handleReveal}>
+                          Flip back
+                        </button>
+                      </div>
+                    </div>
+                    <div className="back-copy">
+                      <h2>{activeCard.english}</h2>
+                      <button
+                        className="text-audio-button sentence-button"
+                        type="button"
+                        aria-label={`Read the sentence ${activeCard.exampleFr} in French`}
+                        onClick={() => void handleAudioRequest()}
+                      >
+                        <span className="example-fr">{activeCard.exampleFr}</span>
+                      </button>
+                      <p className="example-en">{activeCard.exampleEn}</p>
+                      {activeCard.note ? (
+                        <p className="note-chip">{activeCard.note}</p>
+                      ) : null}
+                      {activeCard.phoneticSpelling &&
+                      activeCard.wordMeaningsWithNotes.length > 0 ? (
+                        <section
+                          className={
+                            regeneratingSections.analysis
+                              ? "phrase-analysis refreshable-section is-refreshing"
+                              : "phrase-analysis refreshable-section"
+                          }
+                          aria-busy={regeneratingSections.analysis}
+                          aria-label="Phrase breakdown"
+                        >
+                          <button
+                            className="section-refresh-button"
+                            type="button"
+                            onClick={() => handleRegenerateSection("analysis")}
+                            disabled={regeneratingSections.analysis}
+                            aria-label={
+                              regeneratingSections.analysis
+                                ? "Refreshing phrase breakdown"
+                                : "Refresh phrase breakdown"
+                            }
+                          >
+                            <span aria-hidden="true" className="refresh-icon">
+                              ↻
+                            </span>
+                          </button>
+                          <div className="phrase-analysis-block">
+                            <span className="phrase-analysis-label">Phonetic</span>
+                            <p className="phonetic-spelling">
+                              {activeCard.phoneticSpelling}
+                            </p>
+                          </div>
+                          <div className="phrase-analysis-block">
+                            <span className="phrase-analysis-label">Word by word</span>
+                            <ul className="word-meaning-list">
+                              {activeCard.wordMeaningsWithNotes.map((item, index) => (
+                                <li
+                                  key={`${activeCard.id}-${item.word}-${index}`}
+                                  className="word-meaning-item"
+                                >
+                                  <p className="word-meaning-main">
+                                    <span className="word-meaning-word">{item.word}</span>
+                                    <span className="word-meaning-arrow">{"->"}</span>
+                                    <span className="word-meaning-meaning">
+                                      {item.meaning}
+                                    </span>
+                                  </p>
+                                  {item.notes ? (
+                                    <p className="word-meaning-note">{item.notes}</p>
+                                  ) : null}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        </section>
+                      ) : null}
+                    </div>
+                    <div className="media-panel">
+                      <div
+                        className={
+                          regeneratingSections.image
+                            ? "refreshable-section illustration-section is-refreshing"
+                            : "refreshable-section illustration-section"
+                        }
+                        aria-busy={regeneratingSections.image}
+                      >
+                        <button
+                          className="section-refresh-button"
+                          type="button"
+                          onClick={() => handleRegenerateSection("image")}
+                          disabled={regeneratingSections.image}
+                          aria-label={
+                            regeneratingSections.image
+                              ? "Refreshing illustration"
+                              : "Refresh illustration"
+                          }
+                        >
+                          <span aria-hidden="true" className="refresh-icon">
+                            ↻
+                          </span>
+                        </button>
+                        <div className="illustration-frame">
+                          {activeCard.illustrationUrl ? (
+                            <Image
+                              alt={`Illustration for ${activeCard.exampleFr}`}
+                              className="illustration"
+                              src={activeCard.illustrationUrl}
+                              width={1280}
+                              height={720}
+                              sizes="(min-width: 960px) 22rem, (min-width: 840px) 24rem, 100vw"
+                            />
+                          ) : (
+                            <div className="illustration placeholder">
+                              <span>Corporate Memphis scene pending</span>
+                            </div>
+                          )}
+                        </div>
+                        {regeneratingSections.image ? (
+                          <div className="section-loading-badge">Refreshing image...</div>
+                        ) : null}
+                      </div>
+                      <div
+                        className={
+                          regeneratingSections.audio
+                            ? "media-actions audio-actions refreshable-section is-refreshing"
+                            : "media-actions audio-actions refreshable-section"
+                        }
+                        aria-busy={regeneratingSections.audio}
+                      >
+                        <button
+                          className="media-button"
+                          type="button"
+                          onClick={() => void handleAudioRequest()}
+                          disabled={regeneratingSections.audio}
+                        >
+                          {regeneratingSections.audio ? "Refreshing audio..." : "Play French"}
+                        </button>
+                        <button
+                          className="section-refresh-button"
+                          type="button"
+                          onClick={() => handleRegenerateSection("audio")}
+                          disabled={regeneratingSections.audio}
+                          aria-label={
+                            regeneratingSections.audio
+                              ? "Refreshing audio"
+                              : "Refresh audio"
+                          }
+                        >
+                          <span aria-hidden="true" className="refresh-icon">
+                            ↻
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </section>
+          ) : (
+            <section className="empty-state">
+              <span className="eyebrow">Favorites</span>
+              <h2>No favorites yet.</h2>
+              <p>
+                Star any card from the back of the flashcard and it will show up
+                here as a quick-reference set.
+              </p>
+            </section>
+          )
         ) : (
           <section className="empty-state">
             <span className="eyebrow">Queue cleared</span>

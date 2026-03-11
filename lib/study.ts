@@ -78,6 +78,7 @@ function mapCard(row: CardRowLike): CardRecord {
     contentStatus: normalizeStatus(row.content_status),
     contentError: row.content_error ?? null,
     contentUpdatedAt: row.content_updated_at ?? null,
+    isFavorite: Boolean(row.is_favorite),
     isActive: Boolean(row.is_active),
   };
 }
@@ -262,6 +263,7 @@ async function getReviewCards(
         c.content_status,
         c.content_error,
         c.content_updated_at,
+        c.is_favorite,
         c.is_active
       FROM cards c
       INNER JOIN review_state rs
@@ -319,6 +321,7 @@ async function getNewCards(
         c.content_status,
         c.content_error,
         c.content_updated_at,
+        c.is_favorite,
         c.is_active
       FROM cards c
       WHERE c.is_active = 1
@@ -385,6 +388,36 @@ async function toCardSnapshot(card: CardRecord, stage: QueueStage): Promise<Card
   };
 }
 
+async function getFavoriteCards(): Promise<CardRecord[]> {
+  const result = await getDb().execute(`
+    SELECT
+      id,
+      position,
+      french,
+      english,
+      example_fr,
+      example_en,
+      visual_prompt,
+      word_audio_text,
+      phonetic_spelling,
+      word_meanings_with_notes,
+      notes,
+      source,
+      frequency_count,
+      content_status,
+      content_error,
+      content_updated_at,
+      is_favorite,
+      is_active
+    FROM cards
+    WHERE is_active = 1
+      AND is_favorite = 1
+    ORDER BY position ASC
+  `);
+
+  return result.rows.map((row) => mapCard(asObject<CardRowLike>(row)));
+}
+
 function mergeString(existing: string | undefined, incoming: string | null | undefined) {
   return hasMeaningfulText(incoming) ? incoming!.trim() : (existing ?? "");
 }
@@ -442,9 +475,16 @@ export async function getStudySnapshot(): Promise<StudySnapshot> {
   const currentCard = currentEncounter
     ? await toCardSnapshot(await ensureCardContent(currentEncounter.card), currentEncounter.stage)
     : null;
+  const favoriteCards = await getFavoriteCards();
+  const favorites = await Promise.all(
+    favoriteCards.map(async (card) =>
+      toCardSnapshot(await ensureCardContent(card), "favorite"),
+    ),
+  );
 
   return {
     currentCard,
+    favorites,
     preferences,
     prefetchAhead: env.CARD_PREFETCH_AHEAD,
     stats: {
@@ -480,6 +520,7 @@ export async function getCardById(cardId: string): Promise<CardRecord | null> {
         content_status,
         content_error,
         content_updated_at,
+        is_favorite,
         is_active
       FROM cards
       WHERE id = ?
@@ -519,6 +560,7 @@ export async function getAllCards(options?: { activeOnly?: boolean }): Promise<C
             content_status,
             content_error,
             content_updated_at,
+            is_favorite,
             is_active
           FROM cards
           WHERE is_active = 1
@@ -542,6 +584,7 @@ export async function getAllCards(options?: { activeOnly?: boolean }): Promise<C
             content_status,
             content_error,
             content_updated_at,
+            is_favorite,
             is_active
           FROM cards
           ORDER BY is_active DESC, position ASC
@@ -721,6 +764,28 @@ export async function updatePreferences(input: Partial<PreferenceRecord>) {
   return getStudySnapshot();
 }
 
+export async function toggleFavorite(cardId: string): Promise<StudySnapshot> {
+  await ensureDatabase();
+
+  const card = await getCardById(cardId);
+
+  if (!card) {
+    throw new Error("Card not found.");
+  }
+
+  const nowIso = new Date().toISOString();
+  await getDb().execute({
+    sql: `
+      UPDATE cards
+      SET is_favorite = ?, updated_at = ?
+      WHERE id = ?
+    `,
+    args: [card.isFavorite ? 0 : 1, nowIso, cardId],
+  });
+
+  return getStudySnapshot();
+}
+
 export async function upsertCards(
   cards: UpsertCardInput[],
   options?: { deactivateMissing?: boolean },
@@ -770,6 +835,7 @@ export async function upsertCards(
       contentStatus === "ready"
         ? nowIso
         : (existing?.contentUpdatedAt ?? (contentStatus === "pending" ? null : nowIso));
+    const isFavorite = input.isFavorite ?? existing?.isFavorite ?? false;
     const isActive = input.isActive ?? true;
     const createdAt = existing ? existing.contentUpdatedAt ?? nowIso : nowIso;
 
@@ -792,10 +858,11 @@ export async function upsertCards(
           content_status,
           content_error,
           content_updated_at,
+          is_favorite,
           is_active,
           created_at,
           updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           position = excluded.position,
           french = excluded.french,
@@ -812,6 +879,7 @@ export async function upsertCards(
           content_status = excluded.content_status,
           content_error = excluded.content_error,
           content_updated_at = excluded.content_updated_at,
+          is_favorite = excluded.is_favorite,
           is_active = excluded.is_active,
           updated_at = excluded.updated_at
       `,
@@ -832,6 +900,7 @@ export async function upsertCards(
         contentStatus,
         contentError,
         contentUpdatedAt,
+        isFavorite ? 1 : 0,
         isActive ? 1 : 0,
         existing ? createdAt : nowIso,
         nowIso,

@@ -1,5 +1,5 @@
 export type ReviewRating = 0 | 1 | 2 | 3;
-export type QueueStage = "new" | "review";
+export type QueueStage = "favorite" | "new" | "review";
 export type CardContentStatus = "pending" | "ready" | "error";
 
 export type WordMeaningWithNote = {
@@ -36,6 +36,7 @@ export type CardRecord = Omit<SeedCard, "phoneticSpelling" | "wordMeaningsWithNo
   contentStatus: CardContentStatus;
   contentError: string | null;
   contentUpdatedAt: string | null;
+  isFavorite: boolean;
   isActive: boolean;
 };
 
@@ -62,6 +63,7 @@ export type CardSnapshot = CardRecord & {
 
 export type StudySnapshot = {
   currentCard: CardSnapshot | null;
+  favorites: CardSnapshot[];
   preferences: PreferenceRecord;
   prefetchAhead: number;
   stats: {
@@ -101,5 +103,6 @@ export type UpsertCardInput = {
   frequencyCount?: number | null;
   contentStatus?: CardContentStatus;
   contentError?: string | null;
+  isFavorite?: boolean;
   isActive?: boolean;
 };

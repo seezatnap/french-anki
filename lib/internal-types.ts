@@ -15,5 +15,6 @@ export type CardRowLike = {
   content_status: string;
   content_error: string | null;
   content_updated_at: string | null;
+  is_favorite: number;
   is_active: number;
 };
