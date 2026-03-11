@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Neon French Anki",
-    short_name: "Neon Anki",
+    name: "LEARN FRENCH!",
+    short_name: "LEARN FRENCH!",
     description:
       "Recognition-first French study deck with neon visuals, local AI audio, and installable mobile UX.",
     start_url: "/",

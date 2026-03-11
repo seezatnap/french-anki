@@ -8,17 +8,17 @@ import type { Metadata, Viewport } from "next";
 import "@/app/globals.css";
 
 export const metadata: Metadata = {
-  title: "Neon French Anki",
+  title: "LEARN FRENCH!",
   description:
     "A neon-themed, recognition-first French flashcard app with Turso-backed review state, local AI audio, and Gemini illustrations.",
-  applicationName: "Neon French Anki",
+  applicationName: "LEARN FRENCH!",
   manifest: "/manifest.webmanifest",
   formatDetection: {
     telephone: false,
   },
   appleWebApp: {
     capable: true,
-    title: "Neon French Anki",
+    title: "LEARN FRENCH!",
     statusBarStyle: "black-translucent",
   },
   icons: {

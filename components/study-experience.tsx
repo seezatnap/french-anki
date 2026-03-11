@@ -510,7 +510,7 @@ export function StudyExperience({
       <header className="top-bar">
         <div className="top-bar-inner">
           <div className="top-bar-row">
-            <h1>Neon French Anki</h1>
+            <h1>LEARN FRENCH!</h1>
             <nav className="top-nav" aria-label="Primary views">
               <button
                 type="button"
