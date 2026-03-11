@@ -4,6 +4,7 @@ import { getAssetManifest } from "@/lib/assets";
 import { ensureCardContent } from "@/lib/content";
 import { ensureDatabase, getDb, getDefaultProfileId } from "@/lib/db";
 import { env } from "@/lib/env";
+import { hasInformalSecondPerson } from "@/lib/formal-second-person";
 import type { CardRowLike } from "@/lib/internal-types";
 import {
   cardHasReadyContent,
@@ -409,7 +410,9 @@ function inferContentStatus(input: {
     return input.requestedStatus;
   }
 
-  return cardHasReadyContent(input) ? "ready" : "pending";
+  return cardHasReadyContent(input) && !hasInformalSecondPerson(input.exampleFr)
+    ? "ready"
+    : "pending";
 }
 
 export async function getStudySnapshot(): Promise<StudySnapshot> {

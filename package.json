@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint .",
     "db:init": "node --env-file=.env.local --import tsx scripts/init-db.ts",
+    "db:formalize-you": "node --env-file=.env.local --import tsx scripts/migrate-formal-second-person.ts",
     "deck:import": "node --env-file=.env.local --import tsx scripts/import-frequency-deck.ts",
     "assets:generate": "node --env-file=.env.local --import tsx scripts/generate-assets.ts"
   },

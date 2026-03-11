@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { getDb } from "@/lib/db";
 import { env } from "@/lib/env";
+import { hasInformalSecondPerson } from "@/lib/formal-second-person";
 import type { CardRowLike } from "@/lib/internal-types";
 import {
   cardHasBaseContent,
@@ -153,56 +154,80 @@ function assertNonOverlappingPhraseRows(
 
 async function generateCardContent(card: CardRecord): Promise<GeneratedCardContent> {
   const client = getOpenAiClient();
-  const response = await client.chat.completions.parse({
-    model: env.OPENAI_CARD_MODEL,
-    temperature: 0.4,
-    response_format: zodResponseFormat(generatedCardContentSchema, "card_content"),
-    messages: [
-      {
-        role: "system",
-        content:
-          "You create recognition-first French flashcard content for English speakers. Return strict JSON only. Keep translations concise. Use one short, natural, learner-friendly French sentence. For function words or pronouns, choose a clear common use in context. visualPrompt must describe a concrete everyday scene in plain English for a Corporate Memphis illustration and must not include any visible text. wordAudioText must be the exact French TTS input for the standalone spoken word; if the normal spelling causes wrong isolated pronunciation, use a short French respelling instead of IPA. phoneticSpelling must be an English-friendly lowercase respelling of exampleFr, never IPA, with spaces between beats and optional parentheses for nasal sounds like uh(n). It must cover the full exampleFr from start to finish with no omitted words, contractions, or spoken particles. wordMeaningsWithNotes must follow the order of exampleFr and cover each French surface token exactly once. For fixed multi-word expressions like il y a, est-ce que, or s'il vous plaît, use one row for the full chunk and do not also add separate rows for the internal words. Do not include overlapping rows. Add short notes only when pronunciation, idiom, contraction, or grammar needs clarification. When notes are unnecessary, return null for notes fields instead of omitting them.",
-      },
-      {
-        role: "user",
-        content: JSON.stringify({
-          french: card.french,
-          rank: card.position,
-          existingEnglish: card.english,
-          existingExampleFr: card.exampleFr,
-          existingExampleEn: card.exampleEn,
-          existingVisualPrompt: card.visualPrompt,
-          existingWordAudioText: card.wordAudioText,
-          existingNotes: card.notes ?? "",
-          constraints: {
-            english: "short gloss or short gloss pair",
-            exampleFr: "simple French sentence, ideally under 12 words",
-            exampleEn: "natural direct translation of exampleFr",
-            visualPrompt:
-              "single-sentence scene description matching exampleFr, no text overlays",
-            wordAudioText:
-              "short French TTS input for the standalone word only; use the original word if it already pronounces correctly, otherwise a French respelling like pa for pas",
-            phoneticSpelling:
-              "complete English-friendly phonetic respelling of the entire exampleFr, lowercase, not IPA, with every spoken word represented in order",
-            wordMeaningsWithNotes:
-              "ordered array of { word, meaning, notes } that covers exampleFr exactly once in order; use one combined row for fixed expressions like il y a and do not also include separate rows for their internal words; use null for notes when not needed",
-            notes:
-              "short learner note when needed, otherwise null",
-          },
-        }),
-      },
-    ],
-  });
+  const systemPrompt =
+    "You create recognition-first French flashcard content for English speakers. Return strict JSON only. Keep translations concise. Use one short, natural, learner-friendly French sentence. For function words or pronouns, choose a clear common use in context. If the sentence addresses someone as 'you' or uses 'your', always use formal French second-person forms like vous, votre, vos, s'il vous plaît, or inverted -vous questions. Never use informal second-person forms such as tu, toi, te, t', ton, ta, tes, or singular informal imperatives. Do not preserve informal second-person wording from existing examples. visualPrompt must describe a concrete everyday scene in plain English for a Corporate Memphis illustration and must not include any visible text. wordAudioText must be the exact French TTS input for the standalone spoken word; if the normal spelling causes wrong isolated pronunciation, use a short French respelling instead of IPA. phoneticSpelling must be an English-friendly lowercase respelling of exampleFr, never IPA, with spaces between beats and optional parentheses for nasal sounds like uh(n). It must cover the full exampleFr from start to finish with no omitted words, contractions, or spoken particles. wordMeaningsWithNotes must follow the order of exampleFr and cover each French surface token exactly once. For fixed multi-word expressions like il y a, est-ce que, or s'il vous plaît, use one row for the full chunk and do not also add separate rows for the internal words. Do not include overlapping rows. Add short notes only when pronunciation, idiom, contraction, or grammar needs clarification. When notes are unnecessary, return null for notes fields instead of omitting them.";
+  const requestPayload = {
+    french: card.french,
+    rank: card.position,
+    existingEnglish: card.english,
+    existingExampleFr: card.exampleFr,
+    existingExampleEn: card.exampleEn,
+    existingVisualPrompt: card.visualPrompt,
+    existingWordAudioText: card.wordAudioText,
+    existingNotes: card.notes ?? "",
+    constraints: {
+      english: "short gloss or short gloss pair",
+      exampleFr: "simple French sentence, ideally under 12 words",
+      exampleEn: "natural direct translation of exampleFr",
+      visualPrompt:
+        "single-sentence scene description matching exampleFr, no text overlays",
+      wordAudioText:
+        "short French TTS input for the standalone word only; use the original word if it already pronounces correctly, otherwise a French respelling like pa for pas",
+      phoneticSpelling:
+        "complete English-friendly phonetic respelling of the entire exampleFr, lowercase, not IPA, with every spoken word represented in order",
+      wordMeaningsWithNotes:
+        "ordered array of { word, meaning, notes } that covers exampleFr exactly once in order; use one combined row for fixed expressions like il y a and do not also include separate rows for their internal words; use null for notes when not needed",
+      notes:
+        "short learner note when needed, otherwise null",
+    },
+  };
+  const correctionPrompt =
+    "Your previous exampleFr used informal second-person French. Rewrite it with formal second-person only: use vous/votre/vos/s'il vous plaît or -vous inversion, and never use tu/toi/te/t'/ton/ta/tes.";
+  let informalExampleError: Error | null = null;
 
-  const parsed = response.choices[0]?.message.parsed;
+  for (const needsCorrection of [false, true]) {
+    const response = await client.chat.completions.parse({
+      model: env.OPENAI_CARD_MODEL,
+      temperature: 0.4,
+      response_format: zodResponseFormat(generatedCardContentSchema, "card_content"),
+      messages: [
+        {
+          role: "system",
+          content: systemPrompt,
+        },
+        {
+          role: "user",
+          content: JSON.stringify(requestPayload),
+        },
+        ...(needsCorrection
+          ? [
+              {
+                role: "user" as const,
+                content: correctionPrompt,
+              },
+            ]
+          : []),
+      ],
+    });
 
-  if (!parsed || !cardHasReadyContent(parsed)) {
-    throw new Error(`Incomplete card content returned for ${card.id}.`);
+    const parsed = response.choices[0]?.message.parsed;
+
+    if (!parsed || !cardHasReadyContent(parsed)) {
+      throw new Error(`Incomplete card content returned for ${card.id}.`);
+    }
+
+    if (hasInformalSecondPerson(parsed.exampleFr)) {
+      informalExampleError = new Error(
+        `Generated informal second-person example for ${card.id}.`,
+      );
+      continue;
+    }
+
+    assertNonOverlappingPhraseRows(parsed.exampleFr, parsed.wordMeaningsWithNotes, card.id);
+    return parsed;
   }
 
-  assertNonOverlappingPhraseRows(parsed.exampleFr, parsed.wordMeaningsWithNotes, card.id);
-
-  return parsed;
+  throw informalExampleError ?? new Error(`Content generation failed for ${card.id}.`);
 }
 
 async function generatePhraseAnalysis(card: CardRecord): Promise<GeneratedPhraseAnalysis> {
@@ -247,7 +272,7 @@ async function generatePhraseAnalysis(card: CardRecord): Promise<GeneratedPhrase
 }
 
 export function cardNeedsContent(card: CardRecord): boolean {
-  return !cardHasReadyContent(card);
+  return hasInformalSecondPerson(card.exampleFr) || !cardHasReadyContent(card);
 }
 
 export async function ensureCardContent(
@@ -283,6 +308,7 @@ export async function ensureCardContent(
 
   const job = (async () => {
     const nowIso = new Date().toISOString();
+    const needsFormalRewrite = hasInformalSecondPerson(card.exampleFr);
     await getDb().execute({
       sql: `
         UPDATE cards
@@ -294,7 +320,7 @@ export async function ensureCardContent(
 
     try {
       const contentUpdatedAt = new Date().toISOString();
-      if (forceSection !== "all" && cardHasBaseContent(card)) {
+      if (!needsFormalRewrite && forceSection !== "all" && cardHasBaseContent(card)) {
         const analysis = await generatePhraseAnalysis(card);
         await getDb().execute({
           sql: `

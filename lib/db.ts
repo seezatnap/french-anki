@@ -1,6 +1,7 @@
 import { createClient, type Client } from "@libsql/client";
 
 import { env } from "@/lib/env";
+import { hasInformalSecondPerson } from "@/lib/formal-second-person";
 import { cardHasReadyContent, serializeWordMeaningsWithNotes } from "@/lib/phrase-analysis";
 import { defaultSeedCards } from "@/lib/seed";
 import type { CardContentStatus, SeedCard } from "@/lib/types";
@@ -54,6 +55,7 @@ function inferContentStatus(card: SeedCard): CardContentStatus {
     phoneticSpelling: card.phoneticSpelling ?? "",
     wordMeaningsWithNotes: card.wordMeaningsWithNotes ?? [],
   })
+    && !hasInformalSecondPerson(card.exampleFr)
     ? "ready"
     : "pending";
 }
